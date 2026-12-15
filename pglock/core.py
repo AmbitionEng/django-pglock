@@ -532,6 +532,14 @@ def _prioritize_bg_task(backend_pid, side_effect):
     side_effect(qset)
 
 
+class _SingleTimer(threading.Timer):
+    def run(self) -> None:
+        try:
+            super().run()
+        finally:
+            connections.close_all()
+
+
 class _PeriodicTimer(threading.Timer):
     def run(self) -> None:
         self.exc = None
@@ -540,6 +548,8 @@ class _PeriodicTimer(threading.Timer):
                 self.function(*self.args, **self.kwargs)
         except BaseException as e:
             self.exc = e
+        finally:
+            connections.close_all()
 
     def cancel(self) -> None:
         super().cancel()
@@ -647,7 +657,7 @@ def prioritize(
         raise TypeError('"interval" argument must be an int, float, or timedelta instance')
 
     backend_pid = pgactivity.pid(using=using)
-    timer_class = _PeriodicTimer if periodic else threading.Timer
+    timer_class = _PeriodicTimer if periodic else _SingleTimer
     killer_thread = timer_class(
         interval.total_seconds(), _prioritize_bg_task, (backend_pid, side_effect)
     )

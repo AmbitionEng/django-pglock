@@ -546,6 +546,33 @@ def test_prioritize_timeout(reraise):
     terminated.join()
 
 
+@pytest.mark.parametrize("periodic", [False, True])
+def test_prioritize_closes_worker_connections(monkeypatch, periodic):
+    worker_ran = threading.Event()
+    connections_closed = threading.Event()
+    worker_threads = []
+    cleanup_threads = []
+
+    def worker(*args):
+        worker_threads.append(threading.get_ident())
+        worker_ran.set()
+
+    def close_all():
+        cleanup_threads.append(threading.get_ident())
+        connections_closed.set()
+
+    monkeypatch.setattr("pglock.core.pgactivity.pid", lambda **kwargs: 1)
+    monkeypatch.setattr("pglock.core._prioritize_bg_task", worker)
+    monkeypatch.setattr("pglock.core.connections.close_all", close_all)
+
+    with pglock.prioritize(interval=0.01, periodic=periodic):
+        assert worker_ran.wait(5)
+
+    assert connections_closed.wait(1)
+    assert cleanup_threads == [worker_threads[0]]
+    assert cleanup_threads[0] != threading.get_ident()
+
+
 def test_prioritize_args():
     with pytest.raises(TypeError, match="must be an int"):
         with pglock.prioritize(interval="1"):
